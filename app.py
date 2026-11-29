@@ -3,10 +3,37 @@ import streamlit as st
 
 from makaron import Cart, DishFactory, create_menu
 from makaron.dish import Dish
+from makaron.menu import MenuItem
 
 
 def _format_pln(amount: Decimal) -> str:
-    return f"{amount:.2f} zł"
+    """Kwota w polskim zapisie, np. 38,00 zł."""
+    return f"{amount:.2f}".replace(".", ",") + " zł"
+
+
+def _quantity_key(item_name: str) -> str:
+    return f"qty_{item_name}"
+
+
+def _extra_key(item_name: str, extra_name: str) -> str:
+    return f"extra_{item_name}_{extra_name}"
+
+
+def _add_to_cart(item: MenuItem, extra_names: list[str], quantity: int) -> None:
+    """Callback przycisku: Streamlit wywołuje go przed ponownym wykonaniem
+    skryptu, więc można tu bezpiecznie zresetować stan widżetów formularza."""
+    factory: DishFactory = st.session_state.factory
+    cart: Cart = st.session_state.cart
+    cart.add(factory.create(item.name, extra_names), quantity)
+    st.session_state.flash = f"Dodano do koszyka: {item.name} (x{quantity})"
+    st.session_state[_quantity_key(item.name)] = 1
+    for extra in item.available_extras:
+        st.session_state[_extra_key(item.name, extra.name)] = False
+
+
+def _remove_from_cart(dish: Dish) -> None:
+    cart: Cart = st.session_state.cart
+    cart.remove(dish)
 
 
 def _init_state() -> None:
@@ -21,7 +48,6 @@ def _init_state() -> None:
 def _render_menu_column() -> None:
     menu = st.session_state.menu
     factory: DishFactory = st.session_state.factory
-    cart: Cart = st.session_state.cart
 
     st.subheader("Menu")
     categories = menu.categories
@@ -41,7 +67,7 @@ def _render_menu_column() -> None:
         for extra in menu_item.available_extras:
             checked = st.checkbox(
                 f"{extra.name} (+{_format_pln(extra.price)})",
-                key=f"extra_{menu_item.name}_{extra.name}",
+                key=_extra_key(menu_item.name, extra.name),
             )
             if checked:
                 selected_extra_names.append(extra.name)
@@ -50,8 +76,8 @@ def _render_menu_column() -> None:
         "Liczba porcji",
         min_value=1,
         max_value=20,
-        value=1,
         step=1,
+        key=_quantity_key(menu_item.name),
     )
 
     preview_dish = factory.create(selected_dish_name, selected_extra_names)
@@ -61,15 +87,18 @@ def _render_menu_column() -> None:
         f"Razem za pozycję: **{_format_pln(preview_total)}**"
     )
 
-    if st.button("Dodaj do koszyka", type="primary"):
-        dish = factory.create(selected_dish_name, selected_extra_names)
-        cart.add(dish, int(quantity))
-        st.success(f"Dodano do koszyka: {dish.item.name} (x{int(quantity)})")
-        st.rerun()
+    st.button(
+        "Dodaj do koszyka",
+        type="primary",
+        on_click=_add_to_cart,
+        args=(menu_item, selected_extra_names, int(quantity)),
+    )
+    message = st.session_state.pop("flash", None)
+    if message:
+        st.success(message)
 
 
 def _render_cart_item(dish: Dish, quantity: int, index: int) -> None:
-    cart: Cart = st.session_state.cart
     extras_label = (
         ", ".join(extra.name for extra in dish.extras)
         if dish.extras
@@ -84,9 +113,12 @@ def _render_cart_item(dish: Dish, quantity: int, index: int) -> None:
     with col_price:
         st.write(f"**{_format_pln(subtotal)}**")
     with col_action:
-        if st.button("Usuń", key=f"remove_item_{index}"):
-            cart.remove(dish)
-            st.rerun()
+        st.button(
+            "Usuń",
+            key=f"remove_item_{index}",
+            on_click=_remove_from_cart,
+            args=(dish,),
+        )
 
 
 def _render_cart_column() -> None:
