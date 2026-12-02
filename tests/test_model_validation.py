@@ -19,7 +19,9 @@ def test_menu_item_rejects_duplicate_extra_names():
     extra = Extra("Oliwki", Decimal("3.00"))
 
     with pytest.raises(ValueError, match="unikalne"):
-        MenuItem("Danie", "Test", Decimal("10.00"), available_extras=(extra, extra))
+        MenuItem(
+            "Danie", "Test", Decimal("10.00"), available_extras=(extra, extra)
+        )
 
 
 def test_unknown_category_has_no_dishes():
@@ -38,7 +40,10 @@ def test_logic_package_does_not_import_streamlit():
     """Warstwa logiki musi działać bez biblioteki interfejsu."""
     code = "import sys, makaron; print('streamlit' in sys.modules)"
     result = subprocess.run(
-        [sys.executable, "-c", code], capture_output=True, text=True, check=True
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        check=True,
     )
 
     assert result.stdout.strip() == "False"

@@ -3,6 +3,12 @@ from decimal import Decimal
 from .menu import Extra, Menu, MenuItem
 
 
+PROMO_CODES: dict[str, Decimal] = {
+    "MAKARON10": Decimal("10"),  # rabat procentowy z ulotek
+    "AHE2026": Decimal("20"),  # akcja dla uczelni
+}
+
+
 def create_menu() -> Menu:
     extras = (
         Extra("Grana padano", Decimal("4.00")),
@@ -10,6 +16,14 @@ def create_menu() -> Menu:
         Extra("Pieczarki", Decimal("4.00")),
         Extra("Suszone pomidory", Decimal("5.00")),
         Extra("Oliwki", Decimal("3.00")),
+        Extra("Boczek", Decimal("6.00")),
+        Extra("Rukola", Decimal("3.00")),
+        Extra("Papryczka chili", Decimal("2.00")),
+    )
+    dessert_extras = (
+        Extra("Bita śmietana", Decimal("3.00")),
+        Extra("Sos czekoladowy", Decimal("4.00")),
+        Extra("Świeże owoce", Decimal("5.00")),
     )
     return Menu([
         MenuItem(
@@ -43,10 +57,10 @@ def create_menu() -> Menu:
         ),
         MenuItem(
             "Tiramisu", "Desery", Decimal("19.00"),
-            "Biszkopty, kawa, krem mascarpone i kakao",
+            "Biszkopty, kawa, krem mascarpone i kakao", dessert_extras,
         ),
         MenuItem(
             "Panna cotta", "Desery", Decimal("17.00"),
-            "Deser śmietankowy z sosem owocowym",
+            "Deser śmietankowy z sosem owocowym", dessert_extras,
         ),
     ])

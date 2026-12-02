@@ -6,11 +6,6 @@ from makaron import Cart, DishFactory, create_menu
 from makaron.menu import Extra, Menu, MenuItem
 
 
-@pytest.fixture
-def factory():
-    return DishFactory(create_menu())
-
-
 def test_menu_lists_the_restaurants_dishes_by_category():
     menu = create_menu()
     expected = {
