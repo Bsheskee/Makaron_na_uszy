@@ -45,6 +45,21 @@ streamlit run app.py
 
 Aplikacja otworzy się w przeglądarce pod adresem <http://localhost:8501>.
 
+Zakładki:
+
+- **Zamówienie** — menu z dodatkami (cena aktualizowana przy każdej zmianie),
+  koszyk, wybór rabatu lub kod promocyjny (np. `MAKARON10`, `AHE2026`),
+  podsumowanie i złożenie zamówienia,
+- **Kuchnia** — zamówienia do przygotowania,
+- **Statystyki** — przychód, rabaty, sprzedane porcje,
+- **Historia zamówień** — zawartość pliku `data/orders.jsonl`,
+- **Dziennik zdarzeń** — zdarzenia zamówień w bieżącej sesji.
+
+Kuchnia, statystyki i historia są wspólne dla wszystkich kart przeglądarki:
+zamówienie złożone w jednej karcie widać w zakładce „Kuchnia” drugiej.
+Historia zamówień jest zapisywana w katalogu `data/` (tworzony automatycznie;
+inny katalog można wskazać zmienną środowiskową `MAKARON_DATA_DIR`).
+
 ## Uruchomienie testów
 
 ```bash
@@ -57,11 +72,20 @@ daje `pytest -v`.
 ## Struktura projektu
 
 ```
-app.py                  interfejs graficzny (Streamlit) — tylko wyświetla dane i wywołuje logikę
+app.py                  punkt wejścia — zakładki interfejsu
+ui/                     interfejs Streamlit: tylko wyświetla dane i wywołuje logikę
+  state.py              tworzenie obiektów logiki, stan sesji, obiekty wspólne
+  kiosk_view.py         menu, koszyk, rabat, składanie zamówienia
+  backoffice_view.py    kuchnia, statystyki, historia, dziennik zdarzeń
 makaron/                logika aplikacji, niezależna od biblioteki interfejsu
   menu.py               Extra, MenuItem, Menu — model menu i walidacja cen
-  catalog.py            create_menu() — dane menu restauracji
-  dish.py               Dish, DishFactory — fabryka dań z dodatkami
-  cart.py               Cart, CartItem — koszyk i wartość zamówienia
-tests/                  testy jednostkowe (pytest) i test integracyjny interfejsu
+  catalog.py            create_menu(), PROMO_CODES — dane restauracji
+  money.py              zaokrąglanie i zapis kwot
+  dish.py               Dish, BaseDish, ExtraDecorator, DishFactory — Dekorator, Fabryka
+  cart.py               Cart, CartItem — koszyk
+  discounts.py          DiscountStrategy i rabaty — Strategia
+  order.py              Order, PlacedOrder, Kiosk — zamówienie (podmiot Obserwatora)
+  observers.py          historia w pliku, ekran kuchni, statystyki, dziennik — Obserwatorzy
+tests/                  testy jednostkowe (pytest) i testy integracyjne interfejsu
+docs/DECYZJE.md         decyzje projektowe z uzasadnieniem
 ```
