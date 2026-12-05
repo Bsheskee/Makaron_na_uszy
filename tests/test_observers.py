@@ -2,6 +2,7 @@
 
 import json
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
@@ -98,7 +99,9 @@ def placed_twice(tmp_path, factory, clock):
         SalesStatistics(),
         EventLog(clock=clock),
     )
-    kiosk = Kiosk([history, kitchen, stats, log], clock=clock)
+    kiosk = Kiosk(
+        [kitchen, stats, log], clock=clock, confirm_order=history.on_order_placed
+    )
 
     kiosk.order.add(factory.create("Margherita", ["Oliwki"]), 2)
     kiosk.order.add(factory.create("Tiramisu"))
@@ -142,6 +145,61 @@ def test_history_of_missing_file_is_empty(tmp_path):
     assert history.last_number() == 0
 
 
+def test_failed_history_replace_preserves_history_and_allows_retry(
+    tmp_path, factory, monkeypatch
+):
+    history = OrderHistoryFile(tmp_path / "orders.jsonl")
+    kitchen, stats = KitchenDisplay(), SalesStatistics()
+    kiosk = Kiosk([kitchen, stats], confirm_order=history.on_order_placed)
+    dish = factory.create("Caprese")
+    kiosk.order.add(dish)
+    first = kiosk.place_order()
+    saved = history.path.read_bytes()
+    current = kiosk.order
+    current.add(dish)
+
+    def disk_full(source, target):
+        raise OSError("disk full")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "replace", disk_full)
+        with pytest.raises(OSError, match="disk full"):
+            kiosk.place_order()
+
+    assert history.path.read_bytes() == saved
+    assert kiosk.order is current and not current.is_placed
+    assert [ticket.number for ticket in kitchen.pending] == [first.number]
+    assert stats.orders_count == 1
+    current.add(dish)
+    retried = kiosk.place_order()
+    assert retried.total == Decimal("48.00")
+    assert [record["number"] for record in history.read_all()] == [
+        first.number, retried.number
+    ]
+    assert stats.orders_count == 2 and kiosk.order.lines == ()
+
+
+def test_accepted_order_reaches_remaining_observers_after_one_fails(
+    tmp_path, factory, caplog
+):
+    class BrokenDisplay(OrderObserver):
+        def on_order_placed(self, placed):
+            raise RuntimeError("display offline")
+
+    history = OrderHistoryFile(tmp_path / "orders.jsonl")
+    kitchen = KitchenDisplay()
+    kiosk = Kiosk(
+        [BrokenDisplay(), kitchen], confirm_order=history.on_order_placed
+    )
+    kiosk.order.add(factory.create("Caprese"))
+    placed = kiosk.place_order()
+
+    assert "BrokenDisplay" in caplog.text
+    assert [record["number"] for record in history.read_all()] == [placed.number]
+    assert [ticket.number for ticket in kitchen.pending] == [placed.number]
+    assert kiosk.order.lines == ()
+
+
 def test_kitchen_lists_orders_to_prepare_until_marked_ready(placed_twice):
     kitchen = placed_twice[1]
     assert [(ticket.number, ticket.lines) for ticket in kitchen.pending] == [
@@ -151,8 +209,8 @@ def test_kitchen_lists_orders_to_prepare_until_marked_ready(placed_twice):
 
     kitchen.mark_ready(1)
     assert [ticket.number for ticket in kitchen.pending] == [2]
-    with pytest.raises(KeyError):
-        kitchen.mark_ready(1)
+    kitchen.mark_ready(1)
+    assert [ticket.number for ticket in kitchen.pending] == [2]
 
 
 def test_statistics_sum_sales_discounts_and_removals(placed_twice):

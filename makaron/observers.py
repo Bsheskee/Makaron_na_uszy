@@ -1,12 +1,15 @@
 """Obserwatorzy zamówienia — każdy wykonuje inną pracę „obok” zamówienia."""
 
 import json
+import shutil
 from collections import Counter, deque
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
+from tempfile import NamedTemporaryFile
+from threading import Lock
 
 from .cart import CartItem
 from .discounts import DiscountStrategy
@@ -24,6 +27,7 @@ class OrderHistoryFile(OrderObserver):
 
     def __init__(self, path: Path) -> None:
         self._path = Path(path)
+        self._write_lock = Lock()
 
     @property
     def path(self) -> Path:
@@ -31,16 +35,32 @@ class OrderHistoryFile(OrderObserver):
 
     def on_order_placed(self, placed: PlacedOrder) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        with self._path.open("a", encoding="utf-8") as file:
-            file.write(
-                json.dumps(self._to_record(placed), ensure_ascii=False) + "\n"
-            )
+        record = json.dumps(self._to_record(placed), ensure_ascii=False) + "\n"
+        # Czytelnicy zobaczą pełną starą albo pełną nową historię.
+        with self._write_lock:
+            target = NamedTemporaryFile(dir=self._path.parent, delete=False)
+            pending = Path(target.name)
+            try:
+                with target:
+                    try:
+                        source = self._path.open("rb")
+                    except FileNotFoundError:
+                        pass  # Pierwsze zamówienie w lokalu.
+                    else:
+                        with source:
+                            shutil.copyfileobj(source, target)
+                    target.write(record.encode("utf-8"))
+                pending.replace(self._path)
+            except BaseException:
+                pending.unlink(missing_ok=True)
+                raise
 
     def read_all(self) -> list[dict]:
-        if not self._path.exists():
+        try:
+            with self._path.open(encoding="utf-8") as file:
+                return [json.loads(line) for line in file if line.strip()]
+        except FileNotFoundError:
             return []
-        with self._path.open(encoding="utf-8") as file:
-            return [json.loads(line) for line in file if line.strip()]
 
     def last_number(self) -> int:
         return max((record["number"] for record in self.read_all()), default=0)
@@ -93,7 +113,7 @@ class KitchenDisplay(OrderObserver):
 
     def mark_ready(self, number: int) -> None:
         """Kuchnia wydała zamówienie — znika z listy."""
-        del self._pending[number]
+        self._pending.pop(number, None)
 
 
 class SalesStatistics(OrderObserver):

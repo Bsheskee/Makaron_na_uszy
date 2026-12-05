@@ -3,6 +3,7 @@
 import streamlit as st
 
 from makaron import InvalidPromoCodeError, PromoCodeDiscount
+from makaron.cart import CartItem
 from makaron.dish import Dish
 from makaron.menu import MenuItem
 from makaron.money import format_pln
@@ -62,7 +63,14 @@ def _apply_promo_code() -> None:
 
 
 def _place_order() -> None:
-    st.session_state.last_placed = st.session_state.kiosk.place_order()
+    try:
+        st.session_state.last_placed = st.session_state.kiosk.place_order()
+    except OSError:
+        st.session_state.checkout_error = (
+            "Nie udało się zapisać zamówienia. "
+            "Koszyk i rabat są zachowane. Spróbuj ponownie."
+        )
+        return
     st.session_state[DISCOUNT_KEY] = next(iter(st.session_state.discounts))
     st.session_state[PROMO_KEY] = ""
 
@@ -114,10 +122,11 @@ def _render_menu_column() -> None:
     )
 
     preview = factory.create(dish_name, selected_extras)
+    line = CartItem(preview, quantity)
     st.write(
         f"**{preview.label}**  \n"
         f"Cena jednostkowa: **{format_pln(preview.unit_price)}** | "
-        f"Razem za pozycję: **{format_pln(preview.unit_price * quantity)}**"
+        f"Razem za pozycję: **{format_pln(line.subtotal)}**"
     )
     st.button(
         "Dodaj do koszyka",
@@ -132,6 +141,9 @@ def _render_menu_column() -> None:
 
 def _render_cart_column() -> None:
     order = st.session_state.kiosk.order
+    error = st.session_state.pop("checkout_error", None)
+    if error:
+        st.error(error)
     placed = st.session_state.pop("last_placed", None)
     if placed:
         st.success(
@@ -144,21 +156,22 @@ def _render_cart_column() -> None:
     if not order.lines:
         st.info("Koszyk jest pusty. Wybierz danie z menu po lewej.")
     for index, line in enumerate(order.lines):
-        _render_cart_item(line.dish, line.quantity, index)
+        _render_cart_item(line, index)
         st.divider()
 
     _render_discount()
     _render_summary()
 
 
-def _render_cart_item(dish: Dish, quantity: int, index: int) -> None:
+def _render_cart_item(line: CartItem, index: int) -> None:
+    dish = line.dish
     extras = ", ".join(extra.name for extra in dish.extras) or "brak dodatków"
     info, price, action = st.columns([5, 2, 2])
     with info:
-        st.markdown(f"**{dish.item.name}** × {quantity}")
+        st.markdown(f"**{dish.item.name}** × {line.quantity}")
         st.caption(f"Dodatki: {extras} ({format_pln(dish.unit_price)} / szt.)")
     with price:
-        st.write(f"**{format_pln(dish.unit_price * quantity)}**")
+        st.write(f"**{format_pln(line.subtotal)}**")
     with action:
         st.button(
             "Usuń",

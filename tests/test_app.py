@@ -15,7 +15,7 @@ SPAGHETTI = "Spaghetti pomodoro"
 @pytest.fixture
 def app(tmp_path, monkeypatch):
     monkeypatch.setenv("MAKARON_DATA_DIR", str(tmp_path))
-    return AppTest.from_file(APP_PATH).run()
+    return AppTest.from_file(APP_PATH, default_timeout=15).run()
 
 
 def selectbox(app, label):
@@ -76,6 +76,11 @@ def test_price_preview_follows_every_change_of_extras(app):
 
     app.checkbox(key="extra_Margherita_Oliwki").uncheck().run()
     assert "Cena jednostkowa: **36,00 zł**" in price_preview(app)
+
+    app.number_input(key="qty_Margherita").set_value(3).run()
+    assert "Razem za pozycję: **108,00 zł**" in price_preview(app)
+    button(app, "Dodaj do koszyka").click().run()
+    assert any(line.value == "**108,00 zł**" for line in app.markdown)
 
 
 def test_adding_and_removing_dish_through_the_ui(app):
@@ -185,3 +190,40 @@ def test_placing_order_resets_kiosk_and_feeds_observer_views(app, tmp_path):
     assert not any(
         m.value.startswith("**Zamówienie nr 1**") for m in app.markdown
     )
+
+
+def test_checkout_keeps_cart_and_discount_until_history_is_writable(
+    app, tmp_path
+):
+    add_spaghetti_with_extras(app)
+    selectbox(app, "Rabat").select("Studencki (−10%)").run()
+    path = tmp_path / "orders.jsonl"
+    path.mkdir()
+    app.button(key="place_order").click().run()
+
+    assert not app.exception
+    assert any("Koszyk i rabat są zachowane" in e.value for e in app.error)
+    assert not app.button(key="place_order").disabled
+    assert to_pay(app) == "68,40 zł"
+    assert not app.session_state.shared.kitchen.pending
+
+    path.rmdir()
+    app.button(key="place_order").click().run()
+    assert not app.exception and not app.error
+    assert to_pay(app) == "0,00 zł"
+    assert app.session_state.shared.stats.orders_count == 1
+    records = app.session_state.shared.history.read_all()
+    assert [r["total"] for r in records] == ["68.40"]
+
+
+def test_two_kitchen_sessions_can_mark_the_same_order_ready(app):
+    button(app, "Dodaj do koszyka").click().run()
+    app.button(key="place_order").click().run()
+    second = AppTest.from_file(APP_PATH, default_timeout=15).run()
+    assert app.button(key="ready_1") and second.button(key="ready_1")
+
+    second.button(key="ready_1").click().run()
+    app.button(key="ready_1").click().run()
+    assert not second.exception and not app.exception
+    assert not app.session_state.shared.kitchen.pending
+    assert app.session_state.shared.stats.orders_count == 1

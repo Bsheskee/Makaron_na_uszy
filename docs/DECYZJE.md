@@ -28,7 +28,7 @@ ui/                      interfejs Streamlit (tylko wyświetla i woła logikę)
   kiosk_view.py          menu, koszyk, rabat, składanie zamówienia
   backoffice_view.py     kuchnia, statystyki, historia, dziennik
 app.py                   punkt wejścia: zakładki
-tests/                   81 przypadków (56 funkcji)
+tests/                   85 przypadków (60 funkcji)
 data/orders.jsonl        historia zamówień (tworzona w czasie działania, poza gitem)
 ```
 
@@ -67,7 +67,7 @@ Cena liczy się „od środka”: 30 → +3 → +6 = 39 zł.
   składanie obiektów w czasie działania.
 * **`Dish` stał się abstrakcyjny, ale jego interfejs się nie zmienił**
   (`item`, `extras`, `unit_price`). Dzięki temu `Cart`, testy z etapu 2 i
-  interfejs przeszły **bez żadnej zmiany**: wszystkie 29 testów z etapu 2
+  interfejs przeszły **bez żadnej zmiany**: wszystkie 25 testów z etapu 2
   przechodziło od razu po refaktoryzacji. To praktyczny dowód LSP: każdy
   dekorator może stać tam, gdzie wcześniej stało zwykłe danie.
 * **Dekoratory są `frozen` dataclassami** — dwa tak samo skomponowane dania są
@@ -285,21 +285,25 @@ importuje modułu z obserwatorami.
   Otwórz aplikację w dwóch kartach: zamówienie złożone w jednej pojawi się w
   „Kuchni” drugiej. Dziennik zdarzeń jest osobny dla każdej sesji (to dziennik
   *tego* kiosku).
-* **Historia jako JSON Lines.** Dopisywanie jednej linii nie wymaga czytania
-  całego pliku, plik jest czytelny dla człowieka (zrzut w sprawozdaniu), a
-  Decimal zapisujemy jako tekst (`"38.00"`), żeby nie wrócić do floatów.
+* **Zapis historii potwierdza przyjęcie zamówienia.** Kiosk przekazuje metodę
+  `OrderHistoryFile.on_order_placed` jako `confirm_order`. Dopiero po jej
+  powodzeniu `Order` blokuje koszyk i powiadamia kuchnię, statystyki i dziennik.
+  Błąd zapisu pozostawia koszyk i rabat do edycji. Ponowienie pobiera nowy numer.
+  Wyjątek pozostałego obserwatora trafia do logu serwera, a następni obserwatorzy
+  nadal otrzymują zdarzenie.
+* **Historia jako JSON Lines.** Pod wspólną blokadą plik jest kopiowany do pliku
+  tymczasowego z nową linią, a następnie atomowo podmieniany. Przy błędzie zapisu
+  dotychczasowe rekordy pozostają dostępne. Kwoty zapisujemy jako tekst.
 
 ### Ograniczenia, które znamy (i świadomie zostawiamy)
 
 * Statystyki i kuchnia są w pamięci. Po restarcie serwera znikają (historia w
   pliku zostaje). Do rozważenia: odbudowa statystyk z pliku przy starcie.
-* Brak blokad wątków. Streamlit obsługuje sesje w wątkach, więc dwa *jednoczesne*
-  kliknięcia w dwóch kartach mogą się teoretycznie przeplatać. Dla jednego
-  kiosku na zajęciach to nie problem; w produkcji: `threading.Lock` w
-  obserwatorach albo baza danych.
-* Błąd obserwatora (np. brak miejsca na dysku) przerywa powiadamianie
-  pozostałych. Zamówienie jest już złożone, bo zmiana stanu następuje przed
-  powiadomieniem. Można by łapać wyjątki per obserwator i je logować.
+* Blokada historii obejmuje sesje jednego procesu Streamlit. Osobne procesy
+  wymagałyby wspólnej numeracji i koordynacji zapisów. Koszt skopiowania
+  historii rośnie wraz z jej rozmiarem.
+* Powiadomienia kuchni, statystyk i dziennika są wykonywane w pamięci.
+  Serwer zapisuje wyjątek w logu, ale nie ponawia wysyłki do tego obserwatora.
 
 ---
 
@@ -311,6 +315,7 @@ importuje modułu z obserwatorami.
   Streamlit wywołuje je *przed* ponownym narysowaniem, więc można w nich
   wyczyścić formularz i zostawić komunikat. Bez `st.rerun()`.
 * Wszystkie kwoty przez `money.format_pln` → „38,00 zł”.
+  W podglądzie i w koszyku wartość pozycji pochodzi z `CartItem.subtotal`.
 * Po złożeniu: zielony komunikat z numerem, datą, godziną i kwotą. Koszyk,
   rabat i pole kodu wracają do stanu początkowego.
 
@@ -321,6 +326,7 @@ importuje modułu z obserwatorami.
 2. Liczba porcji przechodziła na następne danie (wspólne pole bez klucza).
 3. Formularz (porcje, dodatki) nie czyścił się po dodaniu.
 4. Kwoty z kropką zamiast przecinka.
+5. Podgląd i koszyk powielały wzór na wartość pozycji z modelu.
 
 Do każdej poprawki jest test regresyjny w `tests/test_app.py`.
 **Jeśli prowadzący przekazał uwagi do etapu 2, trzeba je tu dopisać i nanieść.**
