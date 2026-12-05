@@ -66,10 +66,10 @@ def init_state() -> None:
     }
     state.kiosk = Kiosk(
         observers=[
-            shared.history,
             shared.kitchen,
             shared.stats,
             state.event_log,
         ],
         numbers=shared.numbers,
+        confirm_order=shared.history.on_order_placed,
     )

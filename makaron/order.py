@@ -1,6 +1,7 @@
 """Zamówienie (podmiot Obserwatora) i kiosk prowadzący kolejne zamówienia."""
 
 import itertools
+import logging
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import datetime
@@ -9,6 +10,8 @@ from decimal import Decimal
 from .cart import Cart, CartItem
 from .discounts import DiscountStrategy, NoDiscount
 from .dish import Dish
+
+logger = logging.getLogger(__name__)
 
 
 class OrderError(Exception):
@@ -79,7 +82,12 @@ class Order:
 
     def _notify(self, event: Callable[[OrderObserver], None]) -> None:
         for observer in tuple(self._observers):
-            event(observer)
+            try:
+                event(observer)
+            except Exception:
+                logger.exception(
+                    "Błąd powiadomienia obserwatora %s", type(observer).__name__
+                )
 
     # --- zmiany zamówienia
     def add(self, dish: Dish, quantity: int = 1) -> None:
@@ -132,7 +140,10 @@ class Order:
         if not self.lines:
             raise EmptyOrderError("Nie można złożyć pustego zamówienia.")
 
-    def place(self, number: int, placed_at: datetime) -> PlacedOrder:
+    def place(
+        self, number: int, placed_at: datetime,
+        *, confirm_order: Callable[[PlacedOrder], None] | None = None,
+    ) -> PlacedOrder:
         self.check_can_place()
         placed = PlacedOrder(
             number=number,
@@ -143,6 +154,8 @@ class Order:
             discount_amount=self.discount_amount,
             total=self.total,
         )
+        if confirm_order is not None:
+            confirm_order(placed)
         self._placed = placed
         self._notify(lambda observer: observer.on_order_placed(placed))
         return placed
@@ -163,10 +176,12 @@ class Kiosk:
         observers: Iterable[OrderObserver] = (),
         numbers: Iterator[int] | None = None,
         clock: Callable[[], datetime] = datetime.now,
+        *, confirm_order: Callable[[PlacedOrder], None] | None = None,
     ) -> None:
         self._observers = tuple(observers)
         self._numbers = numbers if numbers is not None else itertools.count(1)
         self._clock = clock
+        self._confirm_order = confirm_order
         self._order = self._new_order()
 
     @property
@@ -175,7 +190,9 @@ class Kiosk:
 
     def place_order(self) -> PlacedOrder:
         self._order.check_can_place()  # numer pobieramy dopiero po walidacji
-        placed = self._order.place(next(self._numbers), self._clock())
+        placed = self._order.place(
+            next(self._numbers), self._clock(), confirm_order=self._confirm_order
+        )
         self._order = self._new_order()
         return placed
 

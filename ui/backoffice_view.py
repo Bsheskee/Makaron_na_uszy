@@ -76,7 +76,11 @@ def render_history() -> None:
     st.caption(
         f"Plik: {_short_path(history.path)} (obserwator OrderHistoryFile)"
     )
-    records = history.read_all()
+    try:
+        records = history.read_all()
+    except OSError:
+        st.warning("Historia zamówień jest chwilowo niedostępna.")
+        return
     if not records:
         st.info("Historia jest pusta.")
         return

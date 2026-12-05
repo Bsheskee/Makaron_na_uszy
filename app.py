@@ -16,7 +16,12 @@ def main() -> None:
     st.set_page_config(page_title="Makaron na uszy — Kiosk", layout="wide")
     st.title("Makaron na uszy")
     st.caption("Samoobsługowy kiosk zamówień")
-    init_state()
+    try:
+        init_state()
+    except OSError:
+        st.error("Nie można odczytać historii i ustalić numeru zamówienia.")
+        st.button("Spróbuj ponownie")
+        return
 
     kiosk, kitchen, stats, history, log = st.tabs(
         [
